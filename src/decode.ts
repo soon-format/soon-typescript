@@ -14,8 +14,8 @@ import {
 import type { JsonObject, JsonValue } from "./types.js";
 
 const SHAPE_DECL = /^SHAPE ([A-Za-z_][A-Za-z0-9_]*) = (.+)$/;
-const ROOT_ARRAY = /^\[(\d*)\](?:<([A-Za-z_][A-Za-z0-9_]*)>)?:(.*)$/;
-const ENTRY_ARRAY = /\[(\d*)\](?:<([A-Za-z_][A-Za-z0-9_]*)>)?:(.*)/y;
+const ROOT_ARRAY = /^\[(\d*)\](?:<([A-Za-z_][A-Za-z0-9_]*)>|(\{[^}]*\}))?:(.*)$/;
+const ENTRY_ARRAY = /\[(\d*)\](?:<([A-Za-z_][A-Za-z0-9_]*)>|(\{[^}]*\}))?:(.*)/y;
 const KEY_TOKEN = /[A-Za-z0-9_\-]+/y;
 const FIELD_LABEL = /[A-Za-z0-9_\-]+/y;
 const DEFAULTS_PREFIX = " | defaults: ";
@@ -69,7 +69,7 @@ class Parser {
     let value: JsonValue;
     if (m) {
       this.i++;
-      value = this.arrayValue(m[1] as string, m[2], m[3] as string);
+      value = this.arrayValue(m[1] as string, m[2], m[3], m[4] as string);
     } else {
       const block = this.block(0);
       if (Object.keys(block).length === 0) {
@@ -115,7 +115,7 @@ class Parser {
         if (!m || pos + m[0].length !== line.length) {
           throw new SoonDecodeError(`malformed array entry at line ${this.i}`);
         }
-        out[key] = this.arrayValue(m[1] as string, m[2], m[3] as string);
+        out[key] = this.arrayValue(m[1] as string, m[2], m[3], m[4] as string);
       } else if (c === ":") {
         const rest = line.slice(pos + 1);
         if (rest === "") {
@@ -165,7 +165,7 @@ class Parser {
     return parseLiteral(rest);
   }
 
-  private arrayValue(nRaw: string, shapeName: string | undefined, rest: string): JsonValue[] {
+  private arrayValue(nRaw: string, shapeName: string | undefined, inlineShapeExpr: string | undefined, rest: string): JsonValue[] {
     if (shapeName !== undefined) {
       if (rest.trim()) {
         throw new SoonDecodeError("unexpected content after table header");
@@ -199,6 +199,31 @@ class Parser {
         const row = this.lines[this.i] as string;
         this.i++;
         rows.push(new TupleParser(row, this.i).parseRowWithDefaults(shape, defaults));
+      }
+      return rows;
+    }
+    if (inlineShapeExpr !== undefined) {
+      if (rest.trim()) {
+        throw new SoonDecodeError("unexpected content after table header");
+      }
+      const { shape } = new ShapeParser(inlineShapeExpr).parsePrefix();
+      if (nRaw === "") {
+        throw new SoonDecodeError("inline-schema table requires a row count");
+      }
+      const n = Number(nRaw);
+      const rows: JsonValue[] = [];
+      for (let r = 0; r < n; r++) {
+        while (this.i < this.lines.length && isSkippable(this.lines[this.i] as string)) {
+          this.i++;
+        }
+        if (this.i >= this.lines.length) {
+          throw new SoonDecodeError(
+            `expected ${n} rows, found ${rows.length} (unexpected end of document)`,
+          );
+        }
+        const row = this.lines[this.i] as string;
+        this.i++;
+        rows.push(parseFlatRow(row, this.i, shape));
       }
       return rows;
     }
@@ -240,6 +265,30 @@ function fullJson(text: string, what: string): JsonValue {
 function isSkippable(line: string): boolean {
   const stripped = line.trimStart();
   return stripped === "" || stripped.startsWith("#");
+}
+
+function parseFlatRow(row: string, lineNo: number, shape: Shape): JsonObject {
+  const tp = new TupleParser(row, lineNo);
+  const out: JsonObject = {};
+  for (let idx = 0; idx < shape.fields.length; idx++) {
+    if (idx) {
+      tp.skipWsPublic();
+      if (tp.peekChar() !== ",") {
+        throw new SoonDecodeError(`line ${lineNo}: expected ',' (at column ${tp.pos + 1})`);
+      }
+      tp.advance();
+    }
+    const f = shape.fields[idx] as Field;
+    const value = tp.fieldValuePublic(f);
+    if (value !== MISSING) {
+      out[f.name] = value;
+    }
+  }
+  tp.skipWsPublic();
+  if (tp.pos !== tp.length) {
+    throw new SoonDecodeError(`line ${lineNo}: trailing characters in flat row`);
+  }
+  return out;
 }
 
 function parseShapeDecl(rest: string): { shape: Shape; defaults: Map<string, JsonValue> } {
@@ -332,6 +381,7 @@ class TupleParser {
   advance(): void { this.i++; }
   skipWsPublic(): void { this.skipWs(); }
   scalarTokenPublic(extraBoundaries = ""): JsonValue { return this.scalarToken(extraBoundaries); }
+  fieldValuePublic(f: Field): JsonValue | typeof MISSING { return this.fieldValue(f); }
 
   readLabelName(): string {
     if (this.peek() === '"') {
