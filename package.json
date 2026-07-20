@@ -1,0 +1,45 @@
+{
+  "name": "@soon-format/soon",
+  "version": "0.1.0",
+  "description": "SOON (Shape-Oriented Object Notation): lossless, token-efficient encoding of nested JSON for LLM prompts",
+  "license": "MIT",
+  "author": "Yasin Ughur <yasinugur.cs@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/soon-format/soon-typescript.git"
+  },
+  "keywords": ["llm", "json", "tokens", "compression", "prompt", "soon"],
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "browser": {
+    "./dist/tokencost.js": "./dist/tokencost.browser.js"
+  },
+  "bin": { "soon": "./dist/cli.js" },
+  "files": ["dist", "!dist/**/*.map"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:conformance": "vitest run test/conformance.test.ts"
+  },
+  "peerDependencies": {
+    "js-tiktoken": "^1.0.21"
+  },
+  "peerDependenciesMeta": {
+    "js-tiktoken": { "optional": true }
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "js-tiktoken": "^1.0.21",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  }
+}
