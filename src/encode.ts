@@ -17,6 +17,10 @@ import { getEncoder, textCost } from "./tokencost.js";
 import type { JsonObject, JsonValue } from "./types.js";
 
 const INDENT = "  ";
+
+function isFlat(shape: Shape): boolean {
+  return shape.fields.length > 0 && shape.fields.every((f) => f.kind === SCALAR);
+}
 const KEY_TOKEN = /^[A-Za-z0-9_\-]+$/;
 const NAME_SANITIZE = /[^A-Za-z0-9_]/g;
 
@@ -174,8 +178,8 @@ function arrayEntry(
   const jsonLine = `${pad}${kt}: !${compactJson(value)}`;
   const table = tryTable(value, hint, reg, headerPrefix, jsonLine);
   if (table !== null) {
-    const [name, rows] = table;
-    return [`${headerPrefix}<${name}>:`, ...rows];
+    const [tag, rows] = table;
+    return [`${headerPrefix}${tag}:`, ...rows];
   }
   return [jsonLine];
 }
@@ -208,6 +212,14 @@ function tryTable(
   }
   const elements = value as JsonObject[];
   const shape = inferShape(elements);
+  // Flat optimization: all-SCALAR shapes get inline schema + bare rows.
+  if (isFlat(shape)) {
+    const sig = serializeShape(shape);
+    const flatRows = elements.map((el) => tuple(el, shape, true));
+    const body = `${headerPrefix}${sig}:\n${flatRows.join("\n")}`;
+    if (reg.cost(body) >= reg.cost(jsonLine)) return null;
+    return [sig, flatRows];
+  }
   const sig = serializeShape(shape);
   const rows = elements.map((el) => tuple(el, shape));
   const name = reg.peek(sig, hint);
@@ -215,7 +227,7 @@ function tryTable(
   const soonFragment = reg.has(sig) ? body : `SHAPE ${name} = ${sig}\n${body}`;
   if (reg.cost(soonFragment) >= reg.cost(jsonLine)) return null;
   reg.register(shape, hint);
-  return [name, rows];
+  return [`<${name}>`, rows];
 }
 
 function rootArray(value: JsonValue[], reg: Registry): string[] | null {
@@ -230,13 +242,13 @@ function rootArray(value: JsonValue[], reg: Registry): string[] | null {
   const jsonLine = compactJson(value);
   const table = tryTable(value, "item", reg, headerPrefix, jsonLine);
   if (table !== null) {
-    const [name, rows] = table;
-    return [`${headerPrefix}<${name}>:`, ...rows];
+    const [tag, rows] = table;
+    return [`${headerPrefix}${tag}:`, ...rows];
   }
   return null;
 }
 
-function tuple(el: JsonObject, shape: Shape): string {
+function tuple(el: JsonObject, shape: Shape, flat = false): string {
   const parts: string[] = [];
   for (const f of shape.fields) {
     if (!(f.name in el)) {
@@ -245,7 +257,8 @@ function tuple(el: JsonObject, shape: Shape): string {
       parts.push(fieldValue(el[f.name] as JsonValue, f));
     }
   }
-  return "(" + parts.join(",") + ")";
+  const joined = parts.join(",");
+  return flat ? joined : "(" + joined + ")";
 }
 
 function fieldValue(value: JsonValue, f: Field): string {

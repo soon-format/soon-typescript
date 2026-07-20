@@ -26,14 +26,12 @@ describe("tokenizer support (o200k_base)", () => {
   });
 
   it("encode threads the tokenizer through every local decision", () => {
-    // Same input that flips the decision under token cost on the Python side.
-    // A regression that silently dropped the tokenizer would leave both docs
-    // identical, so we assert the flip — not merely round-trip validity.
+    // Nested data (non-flat) so SHAPE overhead can tip the token balance.
+    // Flat tables are too compact for the tokenizer to flip the decision.
     const data = {
       items: [
-        { emoji: "🌟", name: "star" },
-        { emoji: "🔥", name: "fire" },
-        { emoji: "✨", name: "spark" },
+        { emoji: "🌟", meta: { tag: "star" } },
+        { emoji: "🔥", meta: { tag: "fire" } },
       ],
     };
     const charDoc = encode(data);
