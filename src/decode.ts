@@ -350,15 +350,6 @@ class TupleParser {
     return m[0];
   }
 
-  parseRow(shape: Shape): JsonObject {
-    const value = this.tuple(shape);
-    this.skipWs();
-    if (this.i !== this.s.length) {
-      throw this.err("trailing characters in row");
-    }
-    return value;
-  }
-
   parseRowWithDefaults(shape: Shape, defaults: Map<string, JsonValue>): JsonObject {
     const value = this.tuple(shape);
     const overrides = new Map<string, JsonValue>();
