@@ -53,6 +53,12 @@ npm test             # vitest (all tests including conformance)
 npm run typecheck    # type-check without emitting
 ```
 
+## Authorship
+
+- NEVER include `Co-Authored-By` or any Claude/AI attribution in commit messages
+- NEVER mention Claude, AI, or any AI assistant in PR titles, PR descriptions, or PR comments
+- All commits and PRs should read as if written entirely by the human developer
+
 ## Conventions
 
 - Conventional Commits with scope `ts`: `fix(ts): ...`, `feat(ts): ...`
